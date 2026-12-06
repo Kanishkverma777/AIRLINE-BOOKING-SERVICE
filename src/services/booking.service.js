@@ -6,7 +6,7 @@ const { BookingRepository } = require('../repositories') ;
 const db = require('../models') ;
 
 const { enums } = require('../utils/common');
-const { CONFIRMED } = enums.BOOKING_STATUS;
+const { CONFIRMED , CANCELLED } = enums.BOOKING_STATUS;
 
 const bookingRepository = new BookingRepository();
 
@@ -55,6 +55,17 @@ async function makePayment(data){
     try{
         const bookingDetails = await bookingRepository.get(data.bookingId , transaction);
 
+        if(bookingDetails.status == CANCELLED ){
+            throw new AppError('This booking has been cancelled , please try again', StatusCodes.BAD_REQUEST);
+        }
+        
+        const bookingTime = new Date(bookingDetails.createdAt);
+        const currentTime = new Date();
+        if(currentTime - bookingTime > 600000 ) { // 10 minutes in milliseconds
+            const response = await bookingRepository.update(data.bookingId , { status : CANCELLED } , transaction);
+            throw new AppError('Payment time has expired for this booking , please try again', StatusCodes.BAD_REQUEST);
+        }
+
         if(bookingDetails.totalCost != data.totalCost){
             throw new AppError('The amount paid does not match the booking amount', StatusCodes.BAD_REQUEST);
         }
@@ -64,7 +75,7 @@ async function makePayment(data){
         }
 
         // we assume that the payment is successful and we update the booking status
-        const response = await bookingRepository.update(data.bookingId , { status : CONFIRMED } , transaction);
+        await bookingRepository.update(data.bookingId , { status : CONFIRMED } , transaction);
         await transaction.commit();
 
     }catch(error){
