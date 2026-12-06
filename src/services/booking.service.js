@@ -5,8 +5,12 @@ const { StatusCodes } = require('http-status-codes');
 const { BookingRepository } = require('../repositories') ;
 const db = require('../models') ;
 
+const { enums } = require('../utils/common');
+const { CONFIRMED } = enums.BOOKING_STATUS;
+
 const bookingRepository = new BookingRepository();
 
+// BOOKING SERVICE
 async function createBooking(data){
 
     const transaction = await db.sequelize.transaction();
@@ -44,6 +48,34 @@ async function createBooking(data){
     
 }
 
+// PAYMENT SERVICE
+async function makePayment(data){
+
+    const transaction = await db.sequelize.transaction();
+    try{
+        const bookingDetails = await bookingRepository.get(data.bookingId , transaction);
+
+        if(bookingDetails.totalCost != data.totalCost){
+            throw new AppError('The amount paid does not match the booking amount', StatusCodes.BAD_REQUEST);
+        }
+
+         if(bookingDetails.userId != data.userId){
+            throw new AppError('The user is not the owner of this booking', StatusCodes.BAD_REQUEST);
+        }
+
+        // we assume that the payment is successful and we update the booking status
+        const response = await bookingRepository.update(data.bookingId , { status : CONFIRMED } , transaction);
+        await transaction.commit();
+
+    }catch(error){
+
+        await transaction.rollback();
+        throw error;
+    }
+}
+
+
 module.exports = {
-    createBooking
+    createBooking,
+    makePayment
 }

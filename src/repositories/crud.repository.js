@@ -54,10 +54,6 @@ class CrudRepository {
             }
         });
 
-        if(response == 0) {
-            throw new AppError("Not able to update the resource with the given id", StatusCodes.NOT_FOUND );
-        }
-
         return response ;
         
     }
