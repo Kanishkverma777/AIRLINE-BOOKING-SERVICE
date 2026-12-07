@@ -115,8 +115,25 @@ async  function cancelBooking(bookingId){
     }
 }
 
+// CRON JOBS
+
+async function cancelUnpaidBookings(){
+
+    try{
+
+        const time = new Date( Date.now() - 600000 ); // 10 minutes in milliseconds
+        const response = await bookingRepository.CancelBooking(time);
+        return response ;
+
+    }catch(error){
+
+        console.log('Error while cancelling unpaid bookings', error);
+    }
+
+}
 
 module.exports = {
     createBooking,
-    makePayment
+    makePayment,
+    cancelUnpaidBookings
 }

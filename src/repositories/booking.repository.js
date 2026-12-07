@@ -1,5 +1,9 @@
 const CrudRepository = require('./crud.repository');
 const { Booking } = require('../models');
+const { Op } = require('sequelize');
+
+const { enums } = require('../utils/common');
+const { CONFIRMED , CANCELLED } = enums.BOOKING_STATUS;
 
 class BookingRepository extends CrudRepository {
     constructor() {
@@ -16,7 +20,7 @@ class BookingRepository extends CrudRepository {
     // booking retrieval logic for transaction
     async get(data, transaction) {
         
-        const response = await this.model.findByPk(data, { transaction : transaction });
+        const response = await Booking.findByPk(data, { transaction : transaction });
         if(!response) {
             throw new AppError("Not able to find the resource with the given id", StatusCodes.NOT_FOUND );
         }
@@ -27,7 +31,7 @@ class BookingRepository extends CrudRepository {
     // booking update logic for transaction
     async update(id , data , transaction ) {  // data --> { key : value }  // id --> 1
         
-        const [response] = await this.model.update(data, {
+        const [response] = await Booking.update(data, {
             where: {
                 id: id
             }
@@ -35,6 +39,41 @@ class BookingRepository extends CrudRepository {
 
         return response ;
         
+    }
+
+    // booking deletion logic for transaction
+
+    async CancelBooking(timestamp) {
+
+        const response = await Booking.update( { status: CANCELLED }, {
+
+            where : {
+                [Op.and] : [
+                    {
+                        createdAt : {
+                            [Op.lt] : timestamp 
+                        }
+                    },
+
+                    { 
+                        status : {
+                            [Op.ne] : CONFIRMED
+                        }
+                        
+                    },
+
+                    { 
+                        status : {
+                            [Op.ne] : CANCELLED
+                        }
+                        
+                    }
+
+                ]
+            }
+
+        });
+        return response ;   
     }
 
 }
