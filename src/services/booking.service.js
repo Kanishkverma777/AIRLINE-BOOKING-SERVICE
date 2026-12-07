@@ -62,7 +62,7 @@ async function makePayment(data){
         const bookingTime = new Date(bookingDetails.createdAt);
         const currentTime = new Date();
         if(currentTime - bookingTime > 600000 ) { // 10 minutes in milliseconds
-            const response = await bookingRepository.update(data.bookingId , { status : CANCELLED } , transaction);
+            await cancelBooking(data.bookingId);
             throw new AppError('Payment time has expired for this booking , please try again', StatusCodes.BAD_REQUEST);
         }
 
@@ -77,6 +77,36 @@ async function makePayment(data){
         // we assume that the payment is successful and we update the booking status
         await bookingRepository.update(data.bookingId , { status : CONFIRMED } , transaction);
         await transaction.commit();
+
+    }catch(error){
+
+        await transaction.rollback();
+        throw error;
+    }
+}
+
+// adding seats to the flight service when the booking is cancelled
+
+async  function cancelBooking(bookingId){
+
+    const transaction = await db.sequelize.transaction();
+
+    try{
+
+        const bookingDetails = await bookingRepository.get(bookingId , transaction);
+        if(bookingDetails.status == CANCELLED ){
+            await transaction.commit();
+            return true ;
+        }
+
+        await axios.patch(`${serverConfig.FLIGHT_SERVICE}/api/v1/flights/${bookingDetails.flightId}/seats`, {
+            seats : bookingDetails.noOfSeats,
+            decrease : false 
+        }); 
+
+        await bookingRepository.update(bookingId , { status : CANCELLED } , transaction);
+        await transaction.commit();
+        
 
     }catch(error){
 
