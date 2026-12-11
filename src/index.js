@@ -13,7 +13,7 @@ app.use(express.urlencoded({ extended : true }));
 app.use('/api', apiRoutes); 
 
 app.listen(serverConfig.PORT, () => {
-  console.log(`Server is running on port ${serverConfig.PORT}`);
+  console.log(`Airline Booking Service Server is running on port ${serverConfig.PORT}`);
   // Schedule cron jobs
   CRON.scheduleCrons();
 });
