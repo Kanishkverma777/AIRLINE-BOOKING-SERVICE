@@ -1,5 +1,5 @@
 const axios = require('axios');
-const { serverConfig } = require('../config') ;
+const { serverConfig , Queue } = require('../config') ;
 const AppError = require('../utils/errors/app.error');
 const { StatusCodes } = require('http-status-codes');
 const { BookingRepository } = require('../repositories') ;
@@ -76,7 +76,18 @@ async function makePayment(data){
 
         // we assume that the payment is successful and we update the booking status
         await bookingRepository.update(data.bookingId , { status : CONFIRMED } , transaction);
+
+        Queue.sendData({ 
+
+            content : `Booking created successfully of booking id ${data.bookingId}`,
+            recipientEmail : 'kanishkverma777@gmail.com',
+            subject : 'Booking Confirmation' ,
+            text : `Your booking has been confirmed with booking id ${data.bookingId}`
+                
+        });
+
         await transaction.commit();
+
 
     }catch(error){
 
