@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { BookingController } = require('../../controllers');
+const { BookingMiddleware } = require('../../middleware');
 
 
 /**
@@ -10,7 +11,7 @@ const { BookingController } = require('../../controllers');
  * description : create a new booking
  */
 
-router.post('/',BookingController.createBooking);
+router.post('/', BookingMiddleware.validateCreateRequest, BookingController.createBooking);
 
 /**
  * api : /api/v1/booking/payment
@@ -19,6 +20,6 @@ router.post('/',BookingController.createBooking);
  * description : make payment for a booking
  */
 
-router.post('/payment',BookingController.makePayment);
+router.post('/payment', BookingMiddleware.validatePaymentRequest, BookingController.makePayment);
 
 module.exports = router;

@@ -17,7 +17,7 @@ async function createBooking(data){
 
     try{
 
-        const flight = await axios.get(`${serverConfig.FLIGHT_SERVICE}/api/v1/flights/${data.flightId}`);
+        const flight = await axios.get(`${serverConfig.FLIGHT_SEARCH_SERVICE}/api/v1/flights/${data.flightId}`);
             const flightData = flight.data.data ;
 
             // Check if the flight exists
@@ -29,10 +29,10 @@ async function createBooking(data){
 
             // create booking 
             const bookingPayload = {...data, totalCost : totalbillingAmount };
-            const booking = await bookingRepository.create(bookingPayload, transaction); 
+            const booking = await bookingRepository.createBooking(bookingPayload, transaction); 
 
             // update the flight service with the new number of seats
-            await axios.patch(`${serverConfig.FLIGHT_SERVICE}/api/v1/flights/${data.flightId}/seats`, {
+            await axios.patch(`${serverConfig.FLIGHT_SEARCH_SERVICE}/api/v1/flights/${data.flightId}/seats`, {
                 seats : data.noOfSeats
             });
 
@@ -42,6 +42,16 @@ async function createBooking(data){
     }catch(error){
 
         await transaction.rollback();
+        if (error instanceof AppError) {
+            throw error;
+        }
+        if (error.response) {
+            const message =
+                error.response.data?.error?.explanation ||
+                error.response.data?.message ||
+                'Error while communicating with flight service';
+            throw new AppError(message, error.response.status);
+        }
         throw new AppError( 'Error while creating booking due to flight service error' , StatusCodes.INTERNAL_SERVER_ERROR);
 
     }  
@@ -57,6 +67,10 @@ async function makePayment(data){
 
         if(bookingDetails.status == CANCELLED ){
             throw new AppError('This booking has been cancelled , please try again', StatusCodes.BAD_REQUEST);
+        }
+
+        if(bookingDetails.status == CONFIRMED ){
+            throw new AppError('This booking has already been confirmed and paid', StatusCodes.BAD_REQUEST);
         }
         
         const bookingTime = new Date(bookingDetails.createdAt);
@@ -77,10 +91,10 @@ async function makePayment(data){
         // we assume that the payment is successful and we update the booking status
         await bookingRepository.update(data.bookingId , { status : CONFIRMED } , transaction);
 
-        Queue.sendData({ 
+        await Queue.sendData({ 
 
             content : `Booking created successfully of booking id ${data.bookingId}`,
-            recipientEmail : 'kanishkverma777@gmail.com',
+            recipientEmail : data.recipientEmail,
             subject : 'Booking Confirmation' ,
             text : `Your booking has been confirmed with booking id ${data.bookingId}`
                 
@@ -96,7 +110,7 @@ async function makePayment(data){
     }
 }
 
-// adding seats to the flight service when the booking is cancelled
+// adding seats to the flight search service when the booking is cancelled
 
 async  function cancelBooking(bookingId){
 
@@ -105,12 +119,12 @@ async  function cancelBooking(bookingId){
     try{
 
         const bookingDetails = await bookingRepository.get(bookingId , transaction);
-        if(bookingDetails.status == CANCELLED ){
+        if(bookingDetails.status == CANCELLED || bookingDetails.status == CONFIRMED ){
             await transaction.commit();
             return true ;
         }
 
-        await axios.patch(`${serverConfig.FLIGHT_SERVICE}/api/v1/flights/${bookingDetails.flightId}/seats`, {
+        await axios.patch(`${serverConfig.FLIGHT_SEARCH_SERVICE}/api/v1/flights/${bookingDetails.flightId}/seats`, {
             seats : bookingDetails.noOfSeats,
             decrease : false 
         }); 
@@ -133,8 +147,19 @@ async function cancelUnpaidBookings(){
     try{
 
         const time = new Date( Date.now() - 600000 ); // 10 minutes in milliseconds
-        const response = await bookingRepository.CancelBooking(time);
-        return response ;
+        const expiredBookings = await bookingRepository.getExpiredBookings(time);
+        const processedIds = [];
+
+        for (const booking of expiredBookings) {
+            try {
+                await cancelBooking(booking.id);
+                processedIds.push(booking.id);
+            } catch (error) {
+                console.log(`Error while cancelling expired booking ${booking.id}`, error);
+            }
+        }
+
+        return processedIds;
 
     }catch(error){
 

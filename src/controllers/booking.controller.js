@@ -19,23 +19,21 @@ async function createBooking(req, res) {
             userId : req.body.userId,
             noOfSeats : req.body.noOfSeats,
         });
-        successResponse.data = booking;
         return res
                 .status(StatusCodes.CREATED)
-                .json( successResponse );
+                .json({ ...successResponse, data: booking });
 
     } catch(error){ 
 
-        errorResponse.error = error;
         return res
                 .status(error.statusCode || StatusCodes.INTERNAL_SERVER_ERROR)
-                .json( errorResponse );
+                .json({ ...errorResponse, error });
     }  
 }
 
 /**
  * POST : /api/v1/booking/payment  
- * req-body : { bookingId : 1 , userId : 1 , totalCost : 1000 } 
+ * req-body : { bookingId : 1 , userId : 1 , totalCost : 1000 , recipientEmail : 'user@example.com' } 
  */
 
 async function makePayment(req, res) {
@@ -65,24 +63,24 @@ async function makePayment(req, res) {
             bookingId : req.body.bookingId,
             userId : req.body.userId,
             totalCost : req.body.totalCost,
+            recipientEmail : req.body.recipientEmail.trim(),
         });
 
         inMemoryDB[idempotencyKey] = idempotencyKey ; // Mark the idempotency key as used
 
-        successResponse.data = booking;
         return res
                 .status(StatusCodes.CREATED)
                 .json({
-                    successResponse,
-                    message : "Payment successful your booking is confirmed ",
-                } );
+                    ...successResponse,
+                    data: booking,
+                    message: "Payment successful your booking is confirmed",
+                });
 
     } catch(error){ 
 
-        errorResponse.error = error;
         return res
                 .status(error.statusCode || StatusCodes.INTERNAL_SERVER_ERROR)
-                .json( errorResponse );
+                .json({ ...errorResponse, error });
     }  
 }
 
