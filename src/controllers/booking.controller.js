@@ -7,17 +7,19 @@ const inMemoryDB = {} ;
 
 /**
  * POST : /api/v1/booking  
- * req-body : { flightId : 1 } that the id of the flightNumber
+ * req-body : { flightId : 1 , userId : 1 , seatIds : [1, 2] }
  */
 
 async function createBooking(req, res) {
 
     try{
 
+        const seatIds = req.body.seatIds.map(Number);
         const booking = await BookingService.createBooking({
-            flightId : req.body.flightId,
-            userId : req.body.userId,
-            noOfSeats : req.body.noOfSeats,
+            flightId : Number(req.body.flightId),
+            userId : Number(req.body.userId),
+            noOfSeats : seatIds.length,
+            seatIds : seatIds,
         });
         return res
                 .status(StatusCodes.CREATED)

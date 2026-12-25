@@ -41,11 +41,37 @@ function validateCreateRequest(req, res, next) {
         );
     }
 
-    if (!isPositiveInteger(req.body?.noOfSeats)) {
+    const rawSeatIds = req.body?.seatIds;
+    if (!Array.isArray(rawSeatIds) || rawSeatIds.length === 0) {
         return sendValidationError(
             res,
             'Something went wrong while creating the booking',
-            'noOfSeats must be a positive integer'
+            'seatIds must be a non-empty array of positive integers'
+        );
+    }
+
+    if (!rawSeatIds.every(isPositiveInteger)) {
+        return sendValidationError(
+            res,
+            'Something went wrong while creating the booking',
+            'Each seatId must be a positive integer'
+        );
+    }
+
+    const normalizedSeatIds = rawSeatIds.map(Number);
+    if (new Set(normalizedSeatIds).size !== normalizedSeatIds.length) {
+        return sendValidationError(
+            res,
+            'Something went wrong while creating the booking',
+            'seatIds must not contain duplicate values'
+        );
+    }
+
+    if (req.body?.noOfSeats !== undefined && Number(req.body.noOfSeats) !== normalizedSeatIds.length) {
+        return sendValidationError(
+            res,
+            'Something went wrong while creating the booking',
+            'noOfSeats must match the number of seatIds'
         );
     }
 

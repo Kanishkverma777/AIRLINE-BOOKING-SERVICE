@@ -2,13 +2,14 @@ const axios = require('axios');
 const { serverConfig , Queue } = require('../config') ;
 const AppError = require('../utils/errors/app.error');
 const { StatusCodes } = require('http-status-codes');
-const { BookingRepository } = require('../repositories') ;
+const { BookingRepository, SeatBookingRepository } = require('../repositories') ;
 const db = require('../models') ;
 
 const { enums } = require('../utils/common');
 const { CONFIRMED , CANCELLED } = enums.BOOKING_STATUS;
 
 const bookingRepository = new BookingRepository();
+const seatBookingRepository = new SeatBookingRepository();
 
 function toFlightServiceError(error, fallbackMessage) {
     if (error instanceof AppError) {
@@ -27,35 +28,63 @@ function toFlightServiceError(error, fallbackMessage) {
 // BOOKING SERVICE
 async function createBooking(data){
 
-    const transaction = await db.sequelize.transaction();
+    // Fetch & validate flight before opening the SERIALIZABLE transaction
+    let flightData;
+    try {
+        const flight = await axios.get(`${serverConfig.FLIGHT_SEARCH_SERVICE}/api/v1/flights/${data.flightId}`);
+        flightData = flight.data.data;
+    } catch (error) {
+        throw toFlightServiceError(error, 'Error while creating booking due to flight service error');
+    }
+
+    const noOfSeats = data.seatIds.length;
+    if (noOfSeats > flightData.totalSeats) {
+        throw new AppError('Not enough seats available', StatusCodes.BAD_REQUEST);
+    }
+
+    const totalbillingAmount = flightData.price * noOfSeats;
+
+    const transaction = await db.sequelize.transaction({
+        isolationLevel: db.Sequelize.Transaction.ISOLATION_LEVELS.SERIALIZABLE,
+    });
 
     try{
 
-        const flight = await axios.get(`${serverConfig.FLIGHT_SEARCH_SERVICE}/api/v1/flights/${data.flightId}`);
-            const flightData = flight.data.data ;
+        // 1. create booking record
+        const bookingPayload = {
+            flightId: data.flightId,
+            userId: data.userId,
+            noOfSeats: noOfSeats,
+            totalCost: totalbillingAmount,
+        };
+        const booking = await bookingRepository.createBooking(bookingPayload, transaction);
 
-            // Check if the flight exists
-            if(data.noOfSeats > flightData.totalSeats){
-                throw new AppError('Not enough seats available', StatusCodes.BAD_REQUEST);
-            }
-            // billing amount 
-            const totalbillingAmount = flightData.price * data.noOfSeats ;
+        // 2. lock requested seats via UNIQUE (flightId, seatId) before touching Flight Search Service
+        const seatBookingRows = data.seatIds.map((seatId) => ({
+            bookingId: booking.id,
+            userId: data.userId,
+            flightId: data.flightId,
+            seatId: seatId,
+        }));
+        await seatBookingRepository.bulkCreateSeatBookings(seatBookingRows, transaction);
 
-            // create booking 
-            const bookingPayload = {...data, totalCost : totalbillingAmount };
-            const booking = await bookingRepository.createBooking(bookingPayload, transaction); 
+        // 3. decrement remaining seat count in Flight Search Service
+        await axios.patch(`${serverConfig.FLIGHT_SEARCH_SERVICE}/api/v1/flights/${data.flightId}/seats`, {
+            seats : noOfSeats
+        });
 
-            // update the flight service with the new number of seats
-            await axios.patch(`${serverConfig.FLIGHT_SEARCH_SERVICE}/api/v1/flights/${data.flightId}/seats`, {
-                seats : data.noOfSeats
-            });
-
-            await transaction.commit();
-            return booking;
+        await transaction.commit();
+        return booking;
 
     }catch(error){
 
         await transaction.rollback();
+        if (error.name === 'SequelizeUniqueConstraintError') {
+            throw new AppError('One or more selected seats are already booked', StatusCodes.CONFLICT);
+        }
+        if (error.parent?.code === 'ER_LOCK_DEADLOCK' || error.parent?.code === 'ER_LOCK_WAIT_TIMEOUT') {
+            throw new AppError('Selected seat is currently being booked by another user, please try again', StatusCodes.CONFLICT);
+        }
         throw toFlightServiceError(error, 'Error while creating booking due to flight service error');
 
     }  
@@ -132,6 +161,9 @@ async  function cancelBooking(bookingId){
             seats : bookingDetails.noOfSeats,
             decrease : false 
         }); 
+
+        // delete seat locks so cancelled/expired seats can be booked again
+        await seatBookingRepository.deleteByBookingId(bookingId, transaction);
 
         await bookingRepository.update(bookingId , { status : CANCELLED } , transaction);
         await transaction.commit();
