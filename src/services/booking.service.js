@@ -109,8 +109,11 @@ async function createBooking(data){
 async function makePayment(data){
 
     const transaction = await db.sequelize.transaction();
+    let bookingDetails;
+    let bookedSeatRows = [];
+
     try{
-        const bookingDetails = await bookingRepository.get(data.bookingId , transaction);
+        bookingDetails = await bookingRepository.get(data.bookingId , transaction);
 
         if(bookingDetails.status == CANCELLED ){
             throw new AppError('This booking has been cancelled , please try again', StatusCodes.BAD_REQUEST);
@@ -137,23 +140,54 @@ async function makePayment(data){
 
         // we assume that the payment is successful and we update the booking status
         await bookingRepository.update(data.bookingId , { status : CONFIRMED } , transaction);
-
-        await Queue.sendData({ 
-
-            content : `Booking created successfully of booking id ${data.bookingId}`,
-            recipientEmail : data.recipientEmail,
-            subject : 'Booking Confirmation' ,
-            text : `Your booking has been confirmed with booking id ${data.bookingId}`
-                
-        });
+        bookedSeatRows = await seatBookingRepository.getByBookingId(data.bookingId, transaction);
 
         await transaction.commit();
-
 
     }catch(error){
 
         await transaction.rollback();
         throw error;
+    }
+
+    // Enrich confirmation email after commit (never roll back or fail a committed payment)
+    let flightData = {};
+    let seatLabels = [];
+    try {
+        const [flightRes, seatsRes] = await Promise.all([
+            axios.get(`${serverConfig.FLIGHT_SEARCH_SERVICE}/api/v1/flights/${bookingDetails.flightId}`),
+            axios.get(`${serverConfig.FLIGHT_SEARCH_SERVICE}/api/v1/flights/${bookingDetails.flightId}/seats`),
+        ]);
+        flightData = flightRes.data?.data || {};
+        const seatsById = new Map((seatsRes.data?.data?.seats || []).map((seat) => [seat.id, seat]));
+        seatLabels = bookedSeatRows
+            .map((row) => seatsById.get(row.seatId))
+            .filter(Boolean)
+            .map((seat) => ({ row: seat.row, col: seat.col, type: seat.type }));
+    } catch (error) {
+        console.error(`Error fetching flight/seat details for booking ${bookingDetails.id}:`, error.message);
+    }
+
+    try {
+        await Queue.sendData({
+            type: 'BOOKING_CONFIRMATION',
+            recipientEmail: data.recipientEmail,
+            passengerName: data.passengerName,
+            bookingId: bookingDetails.id,
+            status: CONFIRMED,
+            flightNumber: flightData.flightNumber,
+            departureAirportId: flightData.departureAirportId,
+            arrivalAirportId: flightData.arrivalAirportId,
+            departureTime: flightData.departureTime,
+            arrivalTime: flightData.arrivalTime,
+            boardingGate: flightData.boardingGate,
+            seats: seatLabels,
+            noOfSeats: bookingDetails.noOfSeats,
+            totalCost: bookingDetails.totalCost,
+            currency: 'INR',
+        });
+    } catch (error) {
+        console.error(`Error publishing BOOKING_CONFIRMATION for booking ${bookingDetails.id}:`, error.message);
     }
 }
 

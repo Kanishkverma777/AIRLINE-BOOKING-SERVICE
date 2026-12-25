@@ -35,7 +35,7 @@ async function createBooking(req, res) {
 
 /**
  * POST : /api/v1/booking/payment  
- * req-body : { bookingId : 1 , userId : 1 , totalCost : 1000 , recipientEmail : 'user@example.com' } 
+ * req-body : { bookingId : 1 , userId : 1 , totalCost : 1000 , recipientEmail : 'user@example.com' , passengerName : 'John Doe' } 
  */
 
 async function makePayment(req, res) {
@@ -66,6 +66,7 @@ async function makePayment(req, res) {
             userId : req.body.userId,
             totalCost : req.body.totalCost,
             recipientEmail : req.body.recipientEmail.trim(),
+            passengerName : req.body.passengerName,
         });
 
         inMemoryDB[idempotencyKey] = idempotencyKey ; // Mark the idempotency key as used

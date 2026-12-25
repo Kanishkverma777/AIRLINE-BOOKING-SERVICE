@@ -12,6 +12,17 @@ class SeatBookingRepository extends CrudRepository {
         return response;
     }
 
+    // fetch locked seats for a booking inside a transaction
+    async getByBookingId(bookingId, transaction) {
+        const response = await SeatBooking.findAll({
+            where: {
+                bookingId: bookingId,
+            },
+            transaction,
+        });
+        return response;
+    }
+
     // releases seats when a booking is cancelled or expires
     async deleteByBookingId(bookingId, transaction) {
         const response = await SeatBooking.destroy({
