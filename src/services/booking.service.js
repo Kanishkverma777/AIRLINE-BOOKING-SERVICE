@@ -28,13 +28,27 @@ function toFlightServiceError(error, fallbackMessage) {
 // BOOKING SERVICE
 async function createBooking(data){
 
-    // Fetch & validate flight before opening the SERIALIZABLE transaction
+    // Fetch & validate flight and its real seats before opening the SERIALIZABLE transaction
     let flightData;
+    let validSeatIds;
     try {
-        const flight = await axios.get(`${serverConfig.FLIGHT_SEARCH_SERVICE}/api/v1/flights/${data.flightId}`);
-        flightData = flight.data.data;
+        const [flightRes, seatsRes] = await Promise.all([
+            axios.get(`${serverConfig.FLIGHT_SEARCH_SERVICE}/api/v1/flights/${data.flightId}`),
+            axios.get(`${serverConfig.FLIGHT_SEARCH_SERVICE}/api/v1/flights/${data.flightId}/seats`),
+        ]);
+        flightData = flightRes.data.data;
+        const flightSeats = seatsRes.data.data?.seats || [];
+        validSeatIds = new Set(flightSeats.map((seat) => seat.id));
     } catch (error) {
         throw toFlightServiceError(error, 'Error while creating booking due to flight service error');
+    }
+
+    const invalidSeatIds = data.seatIds.filter((seatId) => !validSeatIds.has(seatId));
+    if (invalidSeatIds.length > 0) {
+        throw new AppError(
+            `Invalid seatIds for flight ${data.flightId}: ${invalidSeatIds.join(', ')}`,
+            StatusCodes.BAD_REQUEST
+        );
     }
 
     const noOfSeats = data.seatIds.length;

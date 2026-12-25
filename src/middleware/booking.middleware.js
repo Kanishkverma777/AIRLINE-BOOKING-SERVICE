@@ -41,7 +41,26 @@ function validateCreateRequest(req, res, next) {
         );
     }
 
-    const rawSeatIds = req.body?.seatIds;
+    let rawSeatIds = req.body?.seatIds;
+    if (typeof rawSeatIds === 'string') {
+        const trimmed = rawSeatIds.trim();
+        if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+            try {
+                rawSeatIds = JSON.parse(trimmed);
+            } catch {
+                return sendValidationError(
+                    res,
+                    'Something went wrong while creating the booking',
+                    'seatIds must be a non-empty array of positive integers'
+                );
+            }
+        } else if (trimmed.length > 0) {
+            rawSeatIds = trimmed.split(',').map((id) => id.trim());
+        } else {
+            rawSeatIds = [];
+        }
+    }
+
     if (!Array.isArray(rawSeatIds) || rawSeatIds.length === 0) {
         return sendValidationError(
             res,
@@ -75,6 +94,7 @@ function validateCreateRequest(req, res, next) {
         );
     }
 
+    req.body.seatIds = normalizedSeatIds;
     next();
 }
 
