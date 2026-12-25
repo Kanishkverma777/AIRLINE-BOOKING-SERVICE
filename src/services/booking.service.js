@@ -10,6 +10,20 @@ const { CONFIRMED , CANCELLED } = enums.BOOKING_STATUS;
 
 const bookingRepository = new BookingRepository();
 
+function toFlightServiceError(error, fallbackMessage) {
+    if (error instanceof AppError) {
+        return error;
+    }
+    if (error.response) {
+        const message =
+            error.response.data?.error?.explanation ||
+            error.response.data?.message ||
+            'Error while communicating with flight search service';
+        return new AppError(message, error.response.status);
+    }
+    return new AppError(fallbackMessage, StatusCodes.INTERNAL_SERVER_ERROR);
+}
+
 // BOOKING SERVICE
 async function createBooking(data){
 
@@ -42,17 +56,7 @@ async function createBooking(data){
     }catch(error){
 
         await transaction.rollback();
-        if (error instanceof AppError) {
-            throw error;
-        }
-        if (error.response) {
-            const message =
-                error.response.data?.error?.explanation ||
-                error.response.data?.message ||
-                'Error while communicating with flight service';
-            throw new AppError(message, error.response.status);
-        }
-        throw new AppError( 'Error while creating booking due to flight service error' , StatusCodes.INTERNAL_SERVER_ERROR);
+        throw toFlightServiceError(error, 'Error while creating booking due to flight service error');
 
     }  
     
@@ -136,7 +140,7 @@ async  function cancelBooking(bookingId){
     }catch(error){
 
         await transaction.rollback();
-        throw error;
+        throw toFlightServiceError(error, 'Error while cancelling booking due to flight service error');
     }
 }
 
